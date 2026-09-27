@@ -13,6 +13,7 @@ static AsyncWebServer server(80);
 static AsyncWebSocket ws("/ws");
 static DNSServer dnsServer;
 static TestHitCallback testHitCb = nullptr;
+static AutoThresholdCallback autoThresholdCb = nullptr;
 static unsigned long lastTelemetryMs = 0;
 
 // Envelope/hit counters are single aligned 32-bit words, so plain volatile
@@ -22,6 +23,9 @@ static unsigned long lastTelemetryMs = 0;
 // settingsMux instead (see settings.h/.cpp).
 static volatile int envelopeValues[NUM_DRUMS] = {0};
 static volatile uint32_t hitSeqArr[NUM_DRUMS] = {0};
+static volatile bool calibActive[NUM_DRUMS] = {false};
+static volatile uint16_t calibRemainingMs[NUM_DRUMS] = {0};
+static volatile uint8_t calibHits[NUM_DRUMS] = {0};
 
 static CRGB parseHexColor(const char* hex) {
   if (!hex || hex[0] != '#' || strlen(hex) < 7) return CRGB::Black;
@@ -159,6 +163,11 @@ static void broadcastTelemetry() {
     o["i"] = i;
     o["e"] = envelopeValues[i];
     o["h"] = hitSeqArr[i];
+    if (calibActive[i]) {
+      o["cal"] = true;
+      o["calMs"] = calibRemainingMs[i];
+      o["calHits"] = calibHits[i];
+    }
   }
 
   String out;
@@ -205,6 +214,11 @@ static void handleClientMessage(JsonDocument& doc) {
     int i = doc["i"] | -1;
     if (i < 0 || i >= NUM_DRUMS) return;
     if (testHitCb) testHitCb((uint8_t)i);
+
+  } else if (strcmp(type, "startAutoThreshold") == 0) {
+    int i = doc["i"] | -1;
+    if (i < 0 || i >= NUM_DRUMS) return;
+    if (autoThresholdCb) autoThresholdCb((uint8_t)i);
 
   } else if (strcmp(type, "setBrightness") == 0) {
     int v = constrain((int)(doc["v"] | (int)masterBrightness), 0, 255);
@@ -278,8 +292,9 @@ static void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client,
   }
 }
 
-void webUiInit(TestHitCallback onTestHit) {
+void webUiInit(TestHitCallback onTestHit, AutoThresholdCallback onAutoThreshold) {
   testHitCb = onTestHit;
+  autoThresholdCb = onAutoThreshold;
 
   if (!LittleFS.begin(true)) {
     Serial.println("LittleFS mount failed");
@@ -321,6 +336,42 @@ void webUiSetEnvelope(uint8_t i, int envelope) {
 
 void webUiNotifyHit(uint8_t i) {
   if (i < NUM_DRUMS) hitSeqArr[i]++;
+}
+
+void webUiSetCalibProgress(uint8_t i, uint16_t remainingMs, uint8_t hitsDetected) {
+  if (i >= NUM_DRUMS) return;
+  calibRemainingMs[i] = remainingMs;
+  calibHits[i] = hitsDetected;
+}
+
+void webUiNotifyCalibStart(uint8_t i, uint16_t durationMs) {
+  if (i >= NUM_DRUMS) return;
+  calibActive[i] = true;
+  calibRemainingMs[i] = durationMs;
+  calibHits[i] = 0;
+
+  JsonDocument doc;
+  doc["type"] = "calibStart";
+  doc["i"] = i;
+  doc["durationMs"] = durationMs;
+  String out;
+  serializeJson(doc, out);
+  ws.textAll(out);
+}
+
+void webUiNotifyCalibDone(uint8_t i, bool success, int threshold, uint8_t hitsDetected) {
+  if (i >= NUM_DRUMS) return;
+  calibActive[i] = false;
+
+  JsonDocument doc;
+  doc["type"] = "calibDone";
+  doc["i"] = i;
+  doc["success"] = success;
+  doc["threshold"] = threshold;
+  doc["hits"] = hitsDetected;
+  String out;
+  serializeJson(doc, out);
+  ws.textAll(out);
 }
 
 void webUiNotifyStateChanged() {

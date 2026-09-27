@@ -242,3 +242,19 @@ static const ButtonTarget PRESET_BUTTON_DEFAULTS[MAX_PRESET_BUTTONS] = {
 // (often <200ms in a fast passage) to read as "triggered by this hit"
 // rather than still catching up from the last one.
 #define ANIM_SPEED_MIN_MS 40
+
+// ---------------------------------------------------------------------------
+// Auto-threshold calibration ("Auto threshold" button in the web UI).
+//
+// While calibrating, the drum's envelope (same signal updateDetection()
+// already computes) is watched for hit-shaped peaks against a slow-adapting
+// noise floor, independent of whatever threshold is currently configured.
+// When the listen window ends, the threshold is set from the SOFTEST
+// detected hit (times AUTO_THRESHOLD_MARGIN) so every hit the user played
+// during calibration would have triggered — biased to catch quiet hits
+// rather than to reject loud ones.
+// ---------------------------------------------------------------------------
+#define AUTO_THRESHOLD_LISTEN_MS 10000  // how long a calibration listens for hits
+#define AUTO_THRESHOLD_MARGIN 0.70f     // threshold = this fraction of the softest hit seen
+#define AUTO_THRESHOLD_MIN_GAP_MS 80    // debounce between two detected hit peaks (ignores ringing)
+#define AUTO_THRESHOLD_MAX_HITS 8       // how many hit peaks a single calibration remembers

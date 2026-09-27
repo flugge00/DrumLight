@@ -15,7 +15,16 @@ struct DrumState {
   unsigned long flashStartMs = 0;
   bool flashing = false;
   unsigned long prevAnimStart = (unsigned long)-1;  // last flashStartMs a chase render saw, to detect a fresh trigger
-  unsigned long lastSparkleMs = 0;  // last time ANIM_SPARKLE spawned a twinkle
+
+  // Auto-threshold calibration (see startAutoThreshold()/updateCalibration()
+  // below). Idle unless calibrating is true.
+  bool calibrating = false;
+  unsigned long calibEndMs = 0;
+  float calibBaseline = 0.0f;   // slow-tracking noise floor over the listen window
+  float calibPeakVal = 0.0f;    // in-progress candidate hit peak, 0 when not inside one
+  unsigned long calibLastPeakMs = 0;
+  float calibPeaks[AUTO_THRESHOLD_MAX_HITS];
+  uint8_t calibPeakCount = 0;
 };
 
 static DrumState states[NUM_DRUMS];
@@ -53,6 +62,25 @@ static void handleTestAll(unsigned long now) {
   for (uint8_t i = 0; i < NUM_DRUMS; i++) triggerHit(i, now);
 }
 
+// Starts a fresh AUTO_THRESHOLD_LISTEN_MS calibration window for drum i.
+// Resets the peak tracker; updateCalibration() drives it to completion.
+static void startAutoThreshold(uint8_t i, unsigned long now) {
+  DrumState& st = states[i];
+  st.calibrating = true;
+  st.calibEndMs = now + AUTO_THRESHOLD_LISTEN_MS;
+  st.calibBaseline = st.envelope;
+  st.calibPeakVal = 0.0f;
+  st.calibLastPeakMs = 0;
+  st.calibPeakCount = 0;
+  webUiNotifyCalibStart(i, AUTO_THRESHOLD_LISTEN_MS);
+}
+
+// Bridges the web UI's "Auto threshold" button (which only knows a drum
+// index) to startAutoThreshold (which wants a timestamp too).
+static void handleWebAutoThreshold(uint8_t i) {
+  if (i < NUM_DRUMS) startAutoThreshold(i, millis());
+}
+
 void setup() {
   Serial.begin(115200);
 
@@ -83,7 +111,7 @@ void setup() {
     pinMode(DRUMS[i].micPin, INPUT);
   }
 
-  webUiInit(handleWebTestHit);
+  webUiInit(handleWebTestHit, handleWebAutoThreshold);
   buttonsInit(handleTestAll);
 }
 
@@ -114,6 +142,65 @@ static void updateDetection(uint8_t i, unsigned long now) {
   if (st.envelope > threshold && (now - st.lastHitMs) > refractoryMs) {
     triggerHit(i, now);
   }
+}
+
+// Advances drum i's auto-threshold listen window, if one is running (see
+// startAutoThreshold()). Watches the envelope updateDetection() just
+// computed for hit-shaped peaks above a slow-adapting noise floor — this
+// runs independently of whatever threshold is currently configured, since
+// the point is to replace it. On timeout, sets the threshold from the
+// softest hit seen (so every hit played during calibration would trigger)
+// and persists it. Non-blocking.
+static void updateCalibration(uint8_t i, unsigned long now) {
+  DrumState& st = states[i];
+  if (!st.calibrating) return;
+
+  // Track the resting noise floor, but don't let an in-progress hit drag it
+  // upward — only adapt while the envelope is near the current floor.
+  if (st.envelope < st.calibBaseline * 1.5f + 5.0f) {
+    st.calibBaseline += 0.01f * (st.envelope - st.calibBaseline);
+  }
+  float onLevel = st.calibBaseline * 2.5f + 15.0f;
+  float offLevel = st.calibBaseline * 1.5f + 8.0f;
+
+  if (st.calibPeakVal > 0.0f) {
+    // Inside a candidate hit: track its peak until the envelope decays back
+    // down past the (lower) exit level, then record it.
+    if (st.envelope > st.calibPeakVal) st.calibPeakVal = st.envelope;
+    if (st.envelope < offLevel) {
+      if (st.calibPeakCount < AUTO_THRESHOLD_MAX_HITS) {
+        st.calibPeaks[st.calibPeakCount++] = st.calibPeakVal;
+      }
+      st.calibLastPeakMs = now;
+      st.calibPeakVal = 0.0f;
+    }
+  } else if (st.envelope > onLevel && (now - st.calibLastPeakMs) > AUTO_THRESHOLD_MIN_GAP_MS) {
+    st.calibPeakVal = st.envelope;
+  }
+
+  webUiSetCalibProgress(i, (uint16_t)(now < st.calibEndMs ? st.calibEndMs - now : 0), st.calibPeakCount);
+
+  if (now < st.calibEndMs) return;
+
+  st.calibrating = false;
+  if (st.calibPeakCount == 0) {
+    webUiNotifyCalibDone(i, false, 0, 0);
+    return;
+  }
+
+  float minPeak = st.calibPeaks[0];
+  for (uint8_t k = 1; k < st.calibPeakCount; k++) minPeak = min(minPeak, st.calibPeaks[k]);
+
+  int newThreshold = (int)(minPeak * AUTO_THRESHOLD_MARGIN);
+  newThreshold = max(newThreshold, (int)(st.calibBaseline * 2.0f + 15.0f));
+  newThreshold = constrain(newThreshold, 10, 2048);
+
+  portENTER_CRITICAL(&settingsMux);
+  settings[i].threshold = newThreshold;
+  portEXIT_CRITICAL(&settingsMux);
+  settingsSaveDrum(i);
+
+  webUiNotifyCalibDone(i, true, newThreshold, st.calibPeakCount);
 }
 
 // Returns a copy of c scaled by s (nscale8_video mutates in place, so this
@@ -364,24 +451,6 @@ static void updateAnimation(uint8_t i, unsigned long now) {
       fill_solid(leds, count, scaled(color, qadd8(floorLevel, pulse)));
       break;
     }
-    case ANIM_SPARKLE: {
-      // Sparse idle twinkle; a hit bursts into denser, brighter sparkles
-      // that settle back to the idle twinkle. animLength is repurposed as
-      // idle sparkle density (percent), animSpeedMs as the spawn interval.
-      uint8_t densityPct = (uint8_t)constrain((int)animLength, 1, 100);
-      uint16_t spawnMs = max((uint16_t)ANIM_SPEED_MIN_MS, animSpeedMs);
-      fadeToBlackBy(leds, count, 24);
-      if (count > 0 && now - st.lastSparkleMs >= spawnMs) {
-        st.lastSparkleMs = now;
-        uint8_t spawns = 1 + (pulse / 60); // a hit spawns extra sparkles this tick
-        for (uint8_t k = 0; k < spawns; k++) {
-          if (pulse > 0 || random8(100) < densityPct) {
-            leds[random16(count)] = scaled(color, qadd8(180, pulse));
-          }
-        }
-      }
-      break;
-    }
     case ANIM_FLASH:
     default: {
       fill_solid(leds, count, scaled(color, pulse));
@@ -397,6 +466,7 @@ void loop() {
 
   for (uint8_t i = 0; i < NUM_DRUMS; i++) {
     updateDetection(i, now);
+    updateCalibration(i, now);
     updateAnimation(i, now);
   }
 

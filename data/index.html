@@ -259,14 +259,17 @@
   }
   select.anim-select:focus-visible{outline:2px solid var(--focus);outline-offset:1px;}
 
-  .card-foot{display:flex;justify-content:flex-end;}
-  .test-btn{
+  .card-foot{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;}
+  .auto-th-status{font-size:12px;color:var(--text-dim);margin-right:auto;}
+  .test-btn, .auto-th-btn{
     background:var(--surface-2);color:var(--text);border:1px solid var(--border);
     border-radius:9px;padding:9px 16px;font-size:13px;font-weight:600;cursor:pointer;
     transition:background .15s, border-color .15s, transform .05s;
   }
-  .test-btn:hover{border-color:var(--accent);color:var(--accent);}
-  .test-btn:active{transform:scale(0.97);}
+  .test-btn:hover, .auto-th-btn:hover{border-color:var(--accent);color:var(--accent);}
+  .test-btn:active, .auto-th-btn:active{transform:scale(0.97);}
+  .auto-th-btn[data-active="1"]{border-color:var(--accent);color:var(--accent);background:rgba(255,176,46,0.10);}
+  .auto-th-btn:disabled{opacity:.6;cursor:not-allowed;transform:none;}
 
   /* ---------- footer ---------- */
   .footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:12px;color:var(--text-faint);padding:0 4px;}
@@ -419,6 +422,8 @@
       </div>
     </div>
     <div class="card-foot">
+      <span class="auto-th-status mono" hidden></span>
+      <button type="button" class="auto-th-btn" title="Listen for 10s and set the threshold from how you hit the drum">Auto threshold</button>
       <button type="button" class="test-btn">Test hit</button>
     </div>
   </article>
@@ -695,6 +700,9 @@
       rows, swatch, savedPill, animSelect, animRow, animLabel, animHelp,
       dirty: false,
       locked: false,
+      calibrating: false,
+      autoThBtn: node.querySelector(".auto-th-btn"),
+      autoThStatus: node.querySelector(".auto-th-status"),
     };
 
     // Clicking a parameter's name toggles a short explanation of what it
@@ -777,6 +785,11 @@
       flashCard(state);
     });
 
+    state.autoThBtn.addEventListener("click", ()=>{
+      if(state.calibrating) return;
+      send({type:"startAutoThreshold", i:d.i});
+    });
+
     wireScopeDrag(state, markUnsaved);
 
     node.__markSaved = markSaved;
@@ -815,6 +828,9 @@
     } else if(msg.type === "hit"){
       const s = drums.get(msg.i);
       if(s) triggerDemoHit(s);
+    } else if(msg.type === "startAutoThreshold"){
+      const s = drums.get(msg.i);
+      if(s) simulateAutoThreshold(s);
     } else if(msg.type === "savePreset"){
       // No real device in demo mode: fake persistence in memory so the
       // preset UI is still fully explorable.
@@ -992,6 +1008,62 @@
     state.node.dataset.flash = "1";
     clearTimeout(state._flashTimer);
     state._flashTimer = setTimeout(()=>{ state.node.dataset.flash = "0"; }, 180);
+  }
+
+  // ---------------- auto-threshold calibration UI ----------------
+  function startCalibUi(state, durationMs){
+    state.calibrating = true;
+    state.autoThBtn.disabled = true;
+    state.autoThBtn.dataset.active = "1";
+    clearTimeout(state._autoThHideTimer);
+    state.autoThStatus.hidden = false;
+    updateCalibUi(state, durationMs, 0);
+  }
+  function updateCalibUi(state, remainingMs, hits){
+    if(!state.calibrating) return;
+    const secs = Math.max(0, Math.ceil(remainingMs/1000));
+    state.autoThStatus.textContent = `Listening… ${hits} hit${hits===1?"":"s"} detected (${secs}s left)`;
+  }
+  function finishCalibUi(state, success, threshold, hits){
+    state.calibrating = false;
+    state.autoThBtn.disabled = false;
+    state.autoThBtn.dataset.active = "0";
+    if(success){
+      state.threshold = threshold;
+      state.rows.th.input.value = threshold;
+      state.rows.th.num.textContent = threshold;
+      state.autoThStatus.textContent = `Threshold set to ${threshold} from ${hits} hit${hits===1?"":"s"}.`;
+      if(state.node.__markSaved) state.node.__markSaved();
+    } else {
+      state.autoThStatus.textContent = "No hits detected — try again and hit a bit harder.";
+    }
+    clearTimeout(state._autoThHideTimer);
+    state._autoThHideTimer = setTimeout(()=>{ state.autoThStatus.hidden = true; }, 4000);
+  }
+
+  // Demo-mode fallback (no device): fakes a calibration by watching the
+  // simulated hits already flowing into state.history over a 10s window,
+  // using the same "softest hit x margin" rule as the firmware.
+  function simulateAutoThreshold(state){
+    if(state.calibrating) return;
+    const durationMs = 10000;
+    const startT = performance.now();
+    startCalibUi(state, durationMs);
+    const timer = setInterval(()=>{
+      const elapsed = performance.now() - startT;
+      const remaining = durationMs - elapsed;
+      const hits = state.history.filter(p => p.hit && p.t >= startT).map(p => p.env);
+      updateCalibUi(state, remaining, hits.length);
+      if(remaining <= 0){
+        clearInterval(timer);
+        if(hits.length === 0){
+          finishCalibUi(state, false, 0, 0);
+        } else {
+          const threshold = Math.round(Math.min(...hits) * 0.70);
+          finishCalibUi(state, true, threshold, hits.length);
+        }
+      }
+    }, 200);
   }
 
   function wireScopeDrag(state, markUnsaved){
@@ -1256,6 +1328,7 @@
         if(hit) flashCard(s);
         s.lastHitSeq = d.h;
         s.history.push({t:now, env:d.e, hit});
+        if(d.cal) updateCalibUi(s, d.calMs, d.calHits);
       }
       if(typeof msg.heap === "number" || typeof msg.uptime === "number"){
         deviceStats.textContent = `heap ${msg.heap||0}b · up ${msg.uptime||0}s`;
@@ -1263,6 +1336,12 @@
     } else if(msg.type === "saved"){
       const s = drums.get(msg.i);
       if(s && s.node.__markSaved) s.node.__markSaved();
+    } else if(msg.type === "calibStart"){
+      const s = drums.get(msg.i);
+      if(s) startCalibUi(s, msg.durationMs);
+    } else if(msg.type === "calibDone"){
+      const s = drums.get(msg.i);
+      if(s) finishCalibUi(s, msg.success, msg.threshold, msg.hits);
     }
   }
 
