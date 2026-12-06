@@ -85,9 +85,92 @@
   input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--accent);border:2px solid var(--bg);cursor:pointer;}
   input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--surface-2);}
 
-  /* ---------- lights enable switch ---------- */
-  .control-enable{display:flex;align-items:center;gap:10px;}
-  .control-enable label.switch-label{font-size:12px;color:var(--text-dim);white-space:nowrap;}
+  /* ---------- lights power panel ---------- */
+  .power{
+    background:var(--surface);border:1px solid var(--border);border-radius:14px;
+    padding:16px 18px;display:flex;flex-direction:column;gap:14px;
+    transition:border-color .2s;
+  }
+  .power[data-mode="app"]{border-color:rgba(255,176,46,0.45);}
+  .power-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;}
+  .power-status{display:flex;align-items:center;gap:14px;}
+  .power-lamp{
+    width:14px;height:14px;border-radius:50%;flex:none;
+    border:2px solid var(--text-faint);background:transparent;
+    transition:background .15s,border-color .15s,box-shadow .15s;
+  }
+  .power[data-on="1"] .power-lamp{background:var(--good);border-color:var(--good);box-shadow:0 0 12px rgba(99,212,122,0.7);}
+  .power-state{font-family:var(--font-display);font-weight:700;font-size:24px;line-height:1;letter-spacing:.5px;text-transform:uppercase;color:var(--text-dim);}
+  .power[data-on="1"] .power-state{color:var(--good);}
+  .power-source{font-size:12px;color:var(--text-faint);margin-top:4px;}
+  .power[data-mode="app"] .power-source{color:var(--accent);}
+
+  .override{display:flex;align-items:center;gap:12px;cursor:pointer;margin-left:auto;}
+  .override[hidden]{display:none;}
+  .override-text{display:flex;flex-direction:column;align-items:flex-end;text-align:right;}
+  .override-title{font-size:13px;font-weight:600;color:var(--text);}
+  .override-sub{font-size:11px;color:var(--text-faint);}
+  .override .switch input:checked + .switch-track{background:rgba(255,176,46,0.18);border-color:rgba(255,176,46,0.55);}
+  .override .switch input:checked + .switch-track::before{background:var(--accent);}
+
+  /* Big tap target shown while the app is in control — sized to be hit
+     reliably mid-song, with a stick in the other hand. */
+  .power-big{
+    display:flex;align-items:center;justify-content:center;gap:16px;width:100%;
+    min-height:104px;padding:16px 20px;border-radius:14px;cursor:pointer;
+    font-family:var(--font-display);font-weight:700;font-size:clamp(30px, 9vw, 40px);letter-spacing:1px;
+    text-transform:uppercase;line-height:1;white-space:nowrap;
+    color:var(--text-dim);background:var(--surface-2);border:2px solid var(--border);
+    user-select:none;-webkit-user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+    transition:background .12s,border-color .12s,color .12s,box-shadow .12s,transform .06s;
+  }
+  .power-big[hidden]{display:none;}
+  .power-big svg{width:40px;height:40px;flex:none;}
+  .power-big-hint{display:block;font-family:var(--font-body);font-weight:500;font-size:12px;letter-spacing:.3px;text-transform:none;color:var(--text-faint);margin-top:6px;}
+  .power-big[aria-pressed="true"]{
+    color:#0f2415;background:var(--good);border-color:var(--good);
+    box-shadow:0 0 28px rgba(99,212,122,0.35);
+  }
+  .power-big[aria-pressed="true"] .power-big-hint{color:rgba(15,36,21,0.7);}
+  .power-big:hover{border-color:var(--text-dim);}
+  .power-big[aria-pressed="true"]:hover{filter:brightness(1.05);border-color:var(--good);}
+  .power-big:active{transform:scale(0.985);}
+  /* Virtual button box: the control box's preset + test-all buttons, only
+     while the app override is on. Sized like the big lights button's
+     smaller siblings — easy to hit, but clearly secondary to it. */
+  .vbox{display:flex;flex-direction:column;gap:10px;}
+  .vbox[hidden]{display:none;}
+  .vbox-title{font-size:11px;font-weight:600;letter-spacing:1.2px;text-transform:uppercase;color:var(--text-faint);margin:0;}
+  .vbox-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));gap:10px;}
+  .vbtn{
+    display:flex;align-items:center;gap:10px;min-height:68px;padding:12px;text-align:left;
+    background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:12px;
+    cursor:pointer;user-select:none;-webkit-user-select:none;
+    transition:border-color .12s,background .12s,transform .06s;
+  }
+  .vbtn:hover{border-color:var(--accent);}
+  .vbtn:active{transform:scale(0.97);}
+  .vbtn[data-fired="1"]{border-color:var(--accent);background:rgba(255,176,46,0.16);}
+  .vbtn:disabled{opacity:.45;cursor:not-allowed;transform:none;border-color:var(--border);}
+  .vbtn-num{
+    display:flex;align-items:center;justify-content:center;flex:none;width:34px;height:34px;border-radius:50%;
+    font-family:var(--font-mono);font-weight:500;font-size:15px;color:var(--accent);
+    border:1.5px solid rgba(255,176,46,0.55);
+  }
+  .vbtn-text{display:flex;flex-direction:column;gap:2px;}
+  .vbtn-name{
+    font-size:14px;font-weight:600;line-height:1.2;overflow-wrap:anywhere;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  }
+  .vbtn-kind{font-size:11px;color:var(--text-faint);}
+  .vbtn-test .vbtn-num{color:var(--cool);border-color:rgba(111,214,209,0.55);}
+  .vbtn-test:hover{border-color:var(--cool);}
+  .vbtn-test[data-fired="1"]{border-color:var(--cool);background:rgba(111,214,209,0.14);}
+  .vbtn-num svg{width:16px;height:16px;}
+
+  .power-note{font-size:12px;color:var(--text-faint);margin:0;}
+  .power-note[hidden]{display:none;}
+
   .switch{position:relative;display:inline-block;width:38px;height:22px;flex:none;}
   .switch input{opacity:0;width:0;height:0;}
   .switch-track{
@@ -101,7 +184,6 @@
   .switch input:checked + .switch-track{background:rgba(99,212,122,0.18);border-color:rgba(99,212,122,0.5);}
   .switch input:checked + .switch-track::before{transform:translateX(16px);background:var(--good);}
   .switch input:focus-visible + .switch-track{outline:2px solid var(--focus);outline-offset:2px;}
-  .control-enable-note{font-size:11px;color:var(--hot);}
 
   .status{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-dim);padding:6px 12px;border:1px solid var(--border);border-radius:999px;background:var(--surface-2);}
   .status .dot{width:8px;height:8px;border-radius:50%;background:var(--text-faint);flex:none;}
@@ -259,6 +341,19 @@
   }
   select.anim-select:focus-visible{outline:2px solid var(--focus);outline-offset:1px;}
 
+  /* ---------- input source (mic / piezo) toggle ---------- */
+  .input-row{display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;gap:4px 12px;}
+  .seg{display:flex;gap:2px;padding:2px;background:var(--surface-2);border:1px solid var(--border);border-radius:9px;}
+  .seg button{
+    flex:1;font:inherit;font-size:13px;font-weight:600;color:var(--text-dim);
+    background:none;border:none;border-radius:7px;padding:6px 10px;cursor:pointer;
+    transition:background .15s, color .15s;
+  }
+  .seg button:hover:not(:disabled){color:var(--text);}
+  .seg button[aria-pressed="true"]{background:rgba(255,176,46,0.16);color:var(--accent);}
+  .seg button:disabled{opacity:.4;cursor:not-allowed;}
+  .seg button:focus-visible{outline:2px solid var(--focus);outline-offset:1px;}
+
   .card-foot{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;}
   .auto-th-status{font-size:12px;color:var(--text-dim);margin-right:auto;}
   .test-btn, .auto-th-btn{
@@ -285,7 +380,7 @@
     input[type=range]::-webkit-slider-thumb{width:24px;height:24px;margin-top:-10px;}
     input[type=range]::-moz-range-thumb{width:22px;height:22px;}
     .test-btn, .preset-load, .preset-delete, .presets-save button, .scope-lock,
-    select.anim-select, .button-map-select{min-height:44px;}
+    select.anim-select, .button-map-select, .seg button{min-height:44px;}
     .param-label{min-height:32px;display:inline-flex;align-items:center;}
   }
 </style>
@@ -301,14 +396,6 @@
       </div>
     </div>
     <div class="topbar-controls">
-      <div class="control-enable">
-        <label class="switch-label" for="lightsEnabled">Lights</label>
-        <label class="switch">
-          <input type="checkbox" id="lightsEnabled" checked />
-          <span class="switch-track"></span>
-        </label>
-        <span class="control-enable-note" id="lightsEnabledNote" hidden></span>
-      </div>
       <div class="control-brightness">
         <label for="brightness">Master brightness</label>
         <input type="range" id="brightness" min="1" max="255" value="180" />
@@ -324,6 +411,40 @@
   <div id="demoBanner" class="demo-banner" hidden>
     Showing simulated data — join the <strong>DrumLight</strong> Wi-Fi network and open <span class="mono">192.168.4.1</span> for live readings from your drums.
   </div>
+
+  <section class="power" id="powerPanel" data-mode="switch" data-on="1" aria-label="Lights on/off">
+    <div class="power-row">
+      <div class="power-status" role="status">
+        <span class="power-lamp" aria-hidden="true"></span>
+        <div>
+          <div class="power-state" id="powerState">Lights on</div>
+          <div class="power-source" id="powerSource">Set by the control box switch</div>
+        </div>
+      </div>
+      <label class="override" id="overrideRow">
+        <span class="override-text">
+          <span class="override-title">Override switch</span>
+          <span class="override-sub">Use the app as the control box</span>
+        </span>
+        <span class="switch">
+          <input type="checkbox" id="powerOverride" />
+          <span class="switch-track"></span>
+        </span>
+      </label>
+    </div>
+    <button type="button" class="power-big" id="powerBig" aria-pressed="true" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg>
+      <span>
+        <span id="powerBigLabel">Lights on</span>
+        <span class="power-big-hint" id="powerBigHint">Tap to turn off</span>
+      </span>
+    </button>
+    <div class="vbox" id="vbox" hidden>
+      <h3 class="vbox-title">Virtual button box</h3>
+      <div class="vbox-grid" id="vboxGrid"></div>
+    </div>
+    <p class="power-note" id="powerNote" hidden>Flipping the control box switch hands control back to it.</p>
+  </section>
 
   <section class="presets">
     <div class="presets-head">
@@ -373,6 +494,14 @@
       <button type="button" class="scope-lock" data-locked="0" aria-pressed="false" title="Lock threshold (prevents accidental drags)"></button>
     </div>
     <div class="sliders">
+      <div class="input-row">
+        <button type="button" class="param-label">Input</button>
+        <div class="seg" role="group" aria-label="Hit sensor">
+          <button type="button" data-src="0" aria-pressed="true">Mic</button>
+          <button type="button" data-src="1" aria-pressed="false">Piezo</button>
+        </div>
+        <p class="help-text" hidden></p>
+      </div>
       <div class="slider-row" data-k="th">
         <button type="button" class="param-label">Threshold</button>
         <input type="range" class="slide" min="0" max="2048" step="1" />
@@ -465,8 +594,17 @@
   const deviceStats = document.getElementById("deviceStats");
   const brightnessInput = document.getElementById("brightness");
   const brightnessVal = document.getElementById("brightnessVal");
-  const lightsEnabledInput = document.getElementById("lightsEnabled");
-  const lightsEnabledNote = document.getElementById("lightsEnabledNote");
+  const powerPanel = document.getElementById("powerPanel");
+  const powerStateEl = document.getElementById("powerState");
+  const powerSourceEl = document.getElementById("powerSource");
+  const overrideRow = document.getElementById("overrideRow");
+  const powerOverrideInput = document.getElementById("powerOverride");
+  const powerBig = document.getElementById("powerBig");
+  const powerBigLabel = document.getElementById("powerBigLabel");
+  const powerBigHint = document.getElementById("powerBigHint");
+  const powerNote = document.getElementById("powerNote");
+  const vbox = document.getElementById("vbox");
+  const vboxGrid = document.getElementById("vboxGrid");
   const presetsListEl = document.getElementById("presetsList");
   const presetNameInput = document.getElementById("presetNameInput");
   const presetSaveBtn = document.getElementById("presetSaveBtn");
@@ -487,8 +625,13 @@
     {idx:4, name:"Strobe Hit",     drums:{0:{c:"#ffffff", am:10,as:60,   al:0,  f:250}}},
   ];
 
+  // Input sources — mirrors config.h's InputSource enum.
+  const SRC_MIC = 0, SRC_PIEZO = 1;
+  const SRC_NAME = ["mic", "piezo"];
+
   // Static, mode-independent help for the two hit-detection sliders.
   const STATIC_HELP = {
+    input: "Which sensor is plugged into this drum's input connector — set it to match whenever you swap them. Mic: the MAX4466 module, which hears sound, so other drums and loud music can bleed in. Piezo: a contact sensor stuck to this drum, which only feels its own vibration. Each keeps its own threshold. If the toggle doesn't match the plugged-in sensor, expect constant or missing triggers.",
     th: "How loud a hit must be (envelope level) to trigger this drum. Drag the dashed line on the graph above, or use this slider.",
     r: "Minimum time after a hit before the next one can trigger, so one hit can't re-trigger itself while it's still ringing out.",
   };
@@ -649,6 +792,34 @@
     state.swatch.style.opacity = meta.colorRelevant ? "1" : "0.4";
   }
 
+  // The threshold slider/graph always show the ACTIVE input's threshold;
+  // the device stores mic ("th") and piezo ("pth") thresholds separately.
+  function thKey(state){ return state.src === SRC_PIEZO ? "pth" : "th"; }
+  function thMax(state){ return state.src === SRC_PIEZO ? state.maxAdc : Math.ceil(state.maxAdc/2); }
+  function storeThreshold(state, v){
+    state.threshold = v;
+    if(state.src === SRC_PIEZO) state.piezoThreshold = v; else state.micThreshold = v;
+  }
+
+  // Syncs the card to state.src: toggle buttons, threshold slider range +
+  // value, help text. Clears the graph so the two inputs' very different
+  // signal levels never share one plot.
+  function applyInputSource(state){
+    state.threshold = state.src === SRC_PIEZO ? state.piezoThreshold : state.micThreshold;
+    const th = state.rows.th;
+    th.input.max = thMax(state);
+    th.input.value = state.threshold;
+    th.num.textContent = state.threshold;
+    th.help.textContent = `${STATIC_HELP.th} (Currently tuning the ${SRC_NAME[state.src]} threshold.)`;
+    state.srcBtns.forEach(b=>{
+      const v = Number(b.dataset.src);
+      b.setAttribute("aria-pressed", String(v === state.src));
+      b.disabled = state.calibrating;
+    });
+    state.inputHelp.textContent = STATIC_HELP.input;
+    state.history = [];
+  }
+
   function buildCard(d){
     const node = template.content.firstElementChild.cloneNode(true);
     node.dataset.id = d.i;
@@ -687,9 +858,18 @@
     const animLabel = animRow.querySelector(".param-label");
     const animHelp = animRow.querySelector(".help-text");
 
+    const inputRow = node.querySelector(".input-row");
+    const inputLabel = inputRow.querySelector(".param-label");
+    const inputHelp = inputRow.querySelector(".help-text");
+    const srcBtns = Array.from(inputRow.querySelectorAll(".seg button"));
+
     const state = {
       id: d.i, name: d.n, color: d.c,
       threshold: d.th, refractoryMs: d.r, flashMs: d.f,
+      src: d.src === SRC_PIEZO ? SRC_PIEZO : SRC_MIC,
+      micThreshold: d.th,
+      piezoThreshold: d.pth !== undefined ? d.pth : 300,
+      inputHelp, srcBtns,
       animMode: d.am || 0, animSpeedMs: d.as || 1500, animLength: d.al || 10,
       ledCount,
       maxAdc: d.maxAdc || 4095,
@@ -708,7 +888,7 @@
     // Clicking a parameter's name toggles a short explanation of what it
     // does — especially useful since f/as/al are repurposed per AnimMode
     // (see ANIM_META). Only one help panel stays open per card at a time.
-    const helpPairs = [rows.th, rows.r, rows.f, rows.as, rows.al,
+    const helpPairs = [{label: inputLabel, help: inputHelp}, rows.th, rows.r, rows.f, rows.as, rows.al,
       {label: animLabel, help: animHelp}];
     helpPairs.forEach(({label, help})=>{
       label.setAttribute("aria-expanded", "false");
@@ -723,6 +903,7 @@
     });
 
     applyAnimMeta(state);
+    applyInputSource(state);
 
     function setLocked(locked){
       state.locked = locked;
@@ -758,9 +939,9 @@
       const {input, num} = rows[k];
       input.addEventListener("input", ()=>{
         const v = Number(input.value);
-        state[field] = v;
+        if(k === "th") storeThreshold(state, v); else state[field] = v;
         num.textContent = v;
-        throttledSend({type:"set", i:d.i, k, v});
+        throttledSend({type:"set", i:d.i, k: k === "th" ? thKey(state) : k, v});
         markUnsaved();
       });
       input.addEventListener("change", ()=>{ send({type:"commit", i:d.i}); });
@@ -779,6 +960,16 @@
       markUnsaved();
       applyAnimMeta(state);
     });
+
+    srcBtns.forEach(b=> b.addEventListener("click", ()=>{
+      const v = Number(b.dataset.src);
+      if(v === state.src || b.disabled) return;
+      state.src = v;
+      applyInputSource(state);
+      markUnsaved(); // before commit, so the device's "saved" ack (or demo's instant one) clears it
+      send({type:"set", i:d.i, k:"src", v});
+      send({type:"commit", i:d.i});
+    }));
 
     node.querySelector(".test-btn").addEventListener("click", ()=>{
       send({type:"hit", i:d.i});
@@ -815,7 +1006,9 @@
     if(msg.type === "set"){
       const s = drums.get(msg.i);
       if(!s) return;
-      if(msg.k === "th") s.threshold = msg.v;
+      if(msg.k === "th") s.micThreshold = msg.v;
+      if(msg.k === "pth") s.piezoThreshold = msg.v;
+      if(msg.k === "src") s.src = msg.v;
       if(msg.k === "r") s.refractoryMs = msg.v;
       if(msg.k === "f") s.flashMs = msg.v;
       if(msg.k === "c") s.color = msg.v;
@@ -858,23 +1051,121 @@
       const b = buttonMap.find(b => b.index === msg.index);
       if(b){ b.kind = msg.kind; b.id = msg.id; renderButtonMap(); }
     } else if(msg.type === "setEnabled"){
-      updatePowerUi({wired:false, physOn:true, en: msg.v});
+      // Mirrors web_ui.cpp: the app toggle only counts while in control.
+      if(!power.wired || power.ov) updatePowerUi({en: !!msg.v});
+    } else if(msg.type === "pressButton"){
+      if(power.wired && !power.ov) return;
+      const b = buttonMap.find(b => b.index === msg.index);
+      if(b && b.kind === BTN_TEMPLATE) applyLocal({type:"loadTemplate", idx:b.id});
+      else if(b && b.kind === BTN_PRESET) applyLocal({type:"loadPreset", slot:b.id});
+    } else if(msg.type === "testAll"){
+      if(power.wired && !power.ov) return;
+      for(const s of drums.values()) triggerDemoHit(s);
+    } else if(msg.type === "setOverride"){
+      updatePowerUi({ov: !!msg.v, en: (msg.v && !power.ov) ? power.physOn : power.en});
     }
   }
 
-  // Reflects the combined physical-switch + software-toggle state: the
-  // checkbox always shows/drives the software side, and a note explains
-  // when a wired physical switch is currently forcing lights off (it wins
-  // over the software toggle either way).
-  function updatePowerUi(power){
-    if(!power) return;
-    lightsEnabledInput.checked = !!power.en;
-    if(power.wired && !power.physOn){
-      lightsEnabledNote.hidden = false;
-      lightsEnabledNote.textContent = "Physical switch is off";
-    } else {
-      lightsEnabledNote.hidden = true;
+  // Last known lights state, same shape as web_ui.cpp's "power" object
+  // (wired/physOn/ov/en/on). Seeded for demo mode; the device overwrites it.
+  let power = {wired:true, physOn:true, ov:false, en:true, on:true};
+
+  // Either the physical switch decides (read-only status + override toggle)
+  // or the app does (big on/off button). With no switch wired the app is
+  // always in control, so the override toggle is hidden.
+  function updatePowerUi(p){
+    if(!p) return;
+    power = {...power, ...p};
+    const appControl = !power.wired || !!power.ov;
+    // The device always sends "on"; demo-mode updates leave it out, so
+    // derive it the same way buttons.cpp's lightsOutputEnabled() does.
+    const on = typeof p.on === "boolean" ? p.on
+             : (appControl ? !!power.en : !!power.physOn);
+    power.on = on;
+
+    powerPanel.dataset.mode = appControl ? "app" : "switch";
+    powerPanel.dataset.on = on ? "1" : "0";
+    powerStateEl.textContent = on ? "Lights on" : "Lights off";
+    powerSourceEl.textContent = !power.wired ? "Controlled from the app"
+      : power.ov ? "App override — control box switch is ignored"
+      : "Set by the control box switch";
+
+    overrideRow.hidden = !power.wired;
+    powerOverrideInput.checked = !!power.ov;
+
+    powerBig.hidden = !appControl;
+    powerBig.setAttribute("aria-pressed", on ? "true" : "false");
+    powerBigLabel.textContent = on ? "Lights on" : "Lights off";
+    powerBigHint.textContent = on ? "Tap to turn off" : "Tap to turn on";
+    powerNote.hidden = !(power.wired && power.ov);
+    vbox.hidden = !appControl;
+  }
+
+  // What a preset button is mapped to, as {kind, name}, or null if it's
+  // unassigned or points at something that no longer exists.
+  function buttonTargetInfo(b){
+    if(b.kind === BTN_TEMPLATE){
+      const t = templates.find(t => t.idx === b.id);
+      if(t) return {kind:"Template", name:t.name};
+    } else if(b.kind === BTN_PRESET){
+      const p = presets.find(p => p.slot === b.id);
+      if(p) return {kind:"Preset", name:p.name};
     }
+    return null;
+  }
+
+  function flashVbtn(btn){
+    btn.dataset.fired = "1";
+    clearTimeout(btn._firedTimer);
+    btn._firedTimer = setTimeout(()=>{ btn.dataset.fired = "0"; }, 220);
+  }
+
+  function makeVbtn(numContent, name, kind){
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "vbtn";
+    const num = document.createElement("span");
+    num.className = "vbtn-num";
+    num.innerHTML = numContent;
+    const text = document.createElement("span");
+    text.className = "vbtn-text";
+    const nameEl = document.createElement("span");
+    nameEl.className = "vbtn-name";
+    nameEl.textContent = name;
+    const kindEl = document.createElement("span");
+    kindEl.className = "vbtn-kind";
+    kindEl.textContent = kind;
+    text.append(nameEl, kindEl);
+    btn.append(num, text);
+    return btn;
+  }
+
+  // Mirrors the physical control box: one button per wired preset button
+  // (same numbering + mapping as the Buttons panel) plus "Test all". The
+  // device only accepts these presses while the app has control.
+  function renderVirtualBox(){
+    vboxGrid.innerHTML = "";
+    buttonMap.filter(b => b.wired).sort((a,b)=>a.index-b.index).forEach(b=>{
+      const info = buttonTargetInfo(b);
+      const btn = makeVbtn(String(b.index + 1), info ? info.name : "Unassigned", info ? info.kind : "Set it in Buttons below");
+      btn.setAttribute("aria-label", `Button ${b.index + 1}: ${info ? info.name : "unassigned"}`);
+      btn.disabled = !info;
+      btn.addEventListener("click", ()=>{
+        flashVbtn(btn);
+        send({type:"pressButton", index:b.index});
+      });
+      vboxGrid.appendChild(btn);
+    });
+
+    const testBtn = makeVbtn(
+      '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
+      "Test all", "Fire every drum");
+    testBtn.classList.add("vbtn-test");
+    testBtn.addEventListener("click", ()=>{
+      flashVbtn(testBtn);
+      send({type:"testAll"});
+    });
+    vboxGrid.appendChild(testBtn);
   }
 
   function snapshotDrums(){
@@ -937,6 +1228,7 @@
   }
 
   function renderButtonMap(){
+    renderVirtualBox(); // shares the same mapping + template/preset names
     buttonMapListEl.innerHTML = "";
     const wired = buttonMap.filter(b => b.wired);
     if(wired.length === 0){
@@ -1015,6 +1307,7 @@
     state.calibrating = true;
     state.autoThBtn.disabled = true;
     state.autoThBtn.dataset.active = "1";
+    state.srcBtns.forEach(b=>{ b.disabled = true; }); // switching mid-listen would abort it
     clearTimeout(state._autoThHideTimer);
     state.autoThStatus.hidden = false;
     updateCalibUi(state, durationMs, 0);
@@ -1024,14 +1317,21 @@
     const secs = Math.max(0, Math.ceil(remainingMs/1000));
     state.autoThStatus.textContent = `Listening… ${hits} hit${hits===1?"":"s"} detected (${secs}s left)`;
   }
-  function finishCalibUi(state, success, threshold, hits){
+  function finishCalibUi(state, success, threshold, hits, src){
     state.calibrating = false;
     state.autoThBtn.disabled = false;
     state.autoThBtn.dataset.active = "0";
+    state.srcBtns.forEach(b=>{ b.disabled = false; });
     if(success){
-      state.threshold = threshold;
-      state.rows.th.input.value = threshold;
-      state.rows.th.num.textContent = threshold;
+      if(src === undefined || src === state.src){
+        storeThreshold(state, threshold);
+        state.rows.th.input.value = threshold;
+        state.rows.th.num.textContent = threshold;
+      } else if(src === SRC_PIEZO){
+        state.piezoThreshold = threshold;
+      } else {
+        state.micThreshold = threshold;
+      }
       state.autoThStatus.textContent = `Threshold set to ${threshold} from ${hits} hit${hits===1?"":"s"}.`;
       if(state.node.__markSaved) state.node.__markSaved();
     } else {
@@ -1060,7 +1360,7 @@
           finishCalibUi(state, false, 0, 0);
         } else {
           const threshold = Math.round(Math.min(...hits) * 0.70);
-          finishCalibUi(state, true, threshold, hits.length);
+          finishCalibUi(state, true, threshold, hits.length, state.src);
         }
       }
     }, 200);
@@ -1079,10 +1379,10 @@
 
     function apply(clientY, commit){
       const v = Math.max(0, valueFromY(clientY));
-      state.threshold = v;
+      storeThreshold(state, v);
       state.rows.th.input.value = v;
       state.rows.th.num.textContent = v;
-      throttledSend({type:"set", i:state.id, k:"th", v});
+      throttledSend({type:"set", i:state.id, k:thKey(state), v});
       markUnsaved();
       if(commit) send({type:"commit", i:state.id});
     }
@@ -1128,7 +1428,7 @@
 
     let maxSeen = state.threshold * 1.15;
     for(const p of hist) if(p.env > maxSeen) maxSeen = p.env;
-    const ceiling = Math.min(state.maxAdc/2, Math.max(300, maxSeen * 1.15));
+    const ceiling = Math.min(thMax(state), Math.max(300, maxSeen * 1.15));
     state.yMax = ceiling;
 
     const yFor = (v)=> H - (v/ceiling) * H;
@@ -1217,8 +1517,8 @@
     deviceStats.textContent = "";
 
     const demoDrums = [
-      {i:0, n:"Kick", c:"#ff4d4d", th:640, r:120, f:220, am:0, as:1500, al:10, lc:60, maxAdc:4095},
-      {i:1, n:"Snare", c:"#4d9dff", th:520, r:60, f:160, am:1, as:900, al:14, lc:60, maxAdc:4095},
+      {i:0, n:"Kick", c:"#ff4d4d", th:640, pth:300, src:0, r:120, f:220, am:0, as:1500, al:10, lc:60, maxAdc:4095},
+      {i:1, n:"Snare", c:"#4d9dff", th:520, pth:300, src:1, r:60, f:160, am:1, as:900, al:14, lc:60, maxAdc:4095},
     ];
     demoDrums.forEach(d=>{
       const {node, state} = buildCard(d);
@@ -1238,10 +1538,13 @@
       const now = performance.now();
       for(const s of drums.values()){
         s._phase += 0.35;
-        let env = 40 + Math.abs(Math.sin(s._phase*0.3))*30 + (Math.random()*18);
+        // Piezo idles near 0 (contact sensor, no room noise); mic hums along.
+        let env = s.src === SRC_PIEZO
+          ? Math.random()*6
+          : 40 + Math.abs(Math.sin(s._phase*0.3))*30 + (Math.random()*18);
         let hit = false;
         if(now >= s._nextHit){
-          env = s.threshold * (1.05 + Math.random()*0.6);
+          env = s.threshold * (1.05 + Math.random()*(s.src === SRC_PIEZO ? 1.5 : 0.6));
           hit = true;
           s._nextHit = now + 500 + Math.random()*2200;
           triggerDemoHit(s);
@@ -1341,7 +1644,7 @@
       if(s) startCalibUi(s, msg.durationMs);
     } else if(msg.type === "calibDone"){
       const s = drums.get(msg.i);
-      if(s) finishCalibUi(s, msg.success, msg.threshold, msg.hits);
+      if(s) finishCalibUi(s, msg.success, msg.threshold, msg.hits, msg.src);
     }
   }
 
@@ -1351,9 +1654,19 @@
   });
   brightnessInput.addEventListener("change", ()=>{ send({type:"commitBrightness"}); });
 
-  lightsEnabledInput.addEventListener("change", ()=>{
-    send({type:"setEnabled", v:lightsEnabledInput.checked});
+  powerOverrideInput.addEventListener("change", ()=>{
+    send({type:"setOverride", v:powerOverrideInput.checked});
   });
+
+  // Optimistic: flip the button immediately so a tap mid-song feels instant;
+  // the device's "power" broadcast confirms (or corrects) it right after.
+  powerBig.addEventListener("click", ()=>{
+    const next = !power.on;
+    updatePowerUi({en: next, on: next});
+    send({type:"setEnabled", v: next});
+  });
+
+  updatePowerUi(power);
 
   connect();
 })();

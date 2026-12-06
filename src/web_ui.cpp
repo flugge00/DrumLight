@@ -63,9 +63,11 @@ static void appendTemplatesArray(JsonDocument& doc) {
 
 static void appendPowerObject(JsonDocument& doc) {
   JsonObject o = doc["power"].to<JsonObject>();
-  o["wired"] = POWER_SWITCH_PIN != NO_PIN;   // is a physical switch connected
-  o["physOn"] = systemEnabled();             // physical switch's current state (always true if unwired)
-  o["en"] = lightsEnabled;                   // software toggle from the web UI
+  o["wired"] = POWER_SWITCH_PIN != NO_PIN;   // is a physical switch configured
+  o["physOn"] = physicalSwitchOn();          // physical switch's current state (always true if unwired)
+  o["ov"] = powerOverride;                   // app override: web UI's toggle decides, switch ignored
+  o["en"] = lightsEnabled;                   // the web UI's own lights toggle
+  o["on"] = lightsOutputEnabled();           // what the LEDs are actually doing
 }
 
 static void appendButtonsArray(JsonDocument& doc) {
@@ -99,7 +101,9 @@ static String buildHello() {
     snprintf(buf, sizeof(buf), "#%02x%02x%02x",
              settings[i].color.r, settings[i].color.g, settings[i].color.b);
     o["c"] = String(buf);
-    o["th"] = settings[i].threshold;
+    o["th"] = settings[i].threshold;        // mic threshold
+    o["pth"] = settings[i].piezoThreshold;  // piezo threshold
+    o["src"] = (uint8_t)settings[i].inputSource;
     o["r"] = settings[i].refractoryMs;
     o["f"] = settings[i].flashMs;
     o["am"] = (uint8_t)settings[i].animMode;
@@ -194,6 +198,12 @@ static void handleClientMessage(JsonDocument& doc) {
 
     portENTER_CRITICAL(&settingsMux);
     if (strcmp(k, "th") == 0) settings[i].threshold = doc["v"] | settings[i].threshold;
+    else if (strcmp(k, "pth") == 0) settings[i].piezoThreshold = doc["v"] | settings[i].piezoThreshold;
+    else if (strcmp(k, "src") == 0) {
+      // main.cpp's loop notices the change and resets the detector itself.
+      int v = doc["v"] | (int)settings[i].inputSource;
+      if (v == INPUT_MIC || v == INPUT_PIEZO) settings[i].inputSource = (InputSource)v;
+    }
     else if (strcmp(k, "r") == 0) settings[i].refractoryMs = doc["v"] | settings[i].refractoryMs;
     else if (strcmp(k, "f") == 0) settings[i].flashMs = doc["v"] | settings[i].flashMs;
     else if (strcmp(k, "c") == 0) settings[i].color = parseHexColor(doc["v"] | "");
@@ -273,8 +283,28 @@ static void handleClientMessage(JsonDocument& doc) {
     }
 
   } else if (strcmp(type, "setEnabled") == 0) {
-    bool on = doc["v"] | true;
-    settingsSetLightsEnabled(on);
+    // Only meaningful while the app is in control; otherwise the physical
+    // switch decides, so just re-sync the sender's (stale) toggle.
+    if (appHasControl()) settingsSetLightsEnabled(doc["v"] | true);
+    broadcastPower();
+
+  } else if (strcmp(type, "pressButton") == 0) {
+    // Virtual button box — only while the app stands in for the control box.
+    if (!appHasControl()) return;
+    int index = doc["index"] | -1;
+    if (index < 0 || index >= MAX_PRESET_BUTTONS) return;
+    buttonsPress((uint8_t)index);
+
+  } else if (strcmp(type, "testAll") == 0) {
+    if (!appHasControl()) return;
+    buttonsPressTestAll();
+
+  } else if (strcmp(type, "setOverride") == 0) {
+    bool on = doc["v"] | false;
+    // Taking over starts from whatever the switch is doing right now, so
+    // enabling the override never makes the lights visibly jump.
+    if (on && !powerOverride) settingsSetLightsEnabled(physicalSwitchOn());
+    settingsSetPowerOverride(on);
     broadcastPower();
   }
 }
@@ -327,11 +357,13 @@ void webUiLoop(unsigned long now) {
   if (now - lastTelemetryMs >= TELEMETRY_INTERVAL_MS) {
     lastTelemetryMs = now;
     broadcastTelemetry();
+    // Reset even with no clients connected, so a new client doesn't get a stale peak.
+    for (uint8_t i = 0; i < NUM_DRUMS; i++) envelopeValues[i] = 0;
   }
 }
 
 void webUiSetEnvelope(uint8_t i, int envelope) {
-  if (i < NUM_DRUMS) envelopeValues[i] = envelope;
+  if (i < NUM_DRUMS && envelope > envelopeValues[i]) envelopeValues[i] = envelope;
 }
 
 void webUiNotifyHit(uint8_t i) {
@@ -369,6 +401,10 @@ void webUiNotifyCalibDone(uint8_t i, bool success, int threshold, uint8_t hitsDe
   doc["success"] = success;
   doc["threshold"] = threshold;
   doc["hits"] = hitsDetected;
+  portENTER_CRITICAL(&settingsMux);
+  uint8_t src = (uint8_t)settings[i].inputSource;
+  portEXIT_CRITICAL(&settingsMux);
+  doc["src"] = src;  // which input's threshold was set
   String out;
   serializeJson(doc, out);
   ws.textAll(out);
@@ -376,4 +412,8 @@ void webUiNotifyCalibDone(uint8_t i, bool success, int threshold, uint8_t hitsDe
 
 void webUiNotifyStateChanged() {
   ws.textAll(buildHello());
+}
+
+void webUiNotifyPowerChanged() {
+  broadcastPower();
 }

@@ -26,9 +26,29 @@ void buttonsInit(TestAllCallback onTestAll);
 // iteration.
 void buttonsUpdate(unsigned long now);
 
-// True when the master power switch allows LED output (always true if
-// POWER_SWITCH_PIN is NO_PIN).
-bool systemEnabled();
+// The physical power switch's debounced state (always true if
+// POWER_SWITCH_PIN is NO_PIN). Ignored while the app override is on — use
+// lightsOutputEnabled() to decide whether LEDs should actually light.
+bool physicalSwitchOn();
+
+// True while the web UI stands in for the control box: its override is on,
+// or no physical switch is wired at all. Gates the app's lights toggle and
+// its virtual buttons (buttonsPress()/buttonsPressTestAll()).
+bool appHasControl();
+
+// Final LED on/off decision: the physical switch, unless appHasControl(),
+// in which case the app's lights toggle decides instead. Flipping the
+// physical switch while overridden hands control back to it.
+bool lightsOutputEnabled();
+
+// The web UI's virtual button box: same effect as pressing physical preset
+// button `index` (applies its mapped target and re-syncs every browser).
+// Returns false if index is out of range or the button is unassigned.
+// Callers are responsible for the appHasControl() check.
+bool buttonsPress(uint8_t index);
+
+// Same effect as pressing the physical "test all" button.
+void buttonsPressTestAll();
 
 // One preset button's current mapping, for the web UI's Buttons panel.
 struct ButtonInfo {

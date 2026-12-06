@@ -9,7 +9,8 @@
 
 // Per-drum runtime state (envelope follower + flash animation).
 struct DrumState {
-  float dcOffset = 2048.0f;  // starts near mid-scale of a 12-bit ADC
+  InputSource activeSource = INPUT_MIC;  // input the detector state below was built from
+  float dcOffset = 2048.0f;  // mic only: starts near mid-scale of a 12-bit ADC
   float envelope = 0.0f;
   unsigned long lastHitMs = 0;
   unsigned long flashStartMs = 0;
@@ -62,6 +63,24 @@ static void handleTestAll(unsigned long now) {
   for (uint8_t i = 0; i < NUM_DRUMS; i++) triggerHit(i, now);
 }
 
+// Rebuilds drum i's detector state for input src: called at boot and
+// whenever the web UI switches the drum between mic and piezo. Seeds the
+// mic's DC bias from a real reading (so the follower doesn't spend seconds
+// converging from mid-scale and fire false hits meanwhile), blanks hits for
+// one refractory period, and abandons any calibration in progress, since its
+// peaks were measured on the other input's scale.
+static void resetDetection(uint8_t i, InputSource src, unsigned long now) {
+  DrumState& st = states[i];
+  st.activeSource = src;
+  st.envelope = 0.0f;
+  st.lastHitMs = now;
+  if (src == INPUT_MIC) st.dcOffset = (float)analogRead(DRUMS[i].inputPin);
+  if (st.calibrating) {
+    st.calibrating = false;
+    webUiNotifyCalibDone(i, false, 0, 0);
+  }
+}
+
 // Starts a fresh AUTO_THRESHOLD_LISTEN_MS calibration window for drum i.
 // Resets the peak tracker; updateCalibration() drives it to completion.
 static void startAutoThreshold(uint8_t i, unsigned long now) {
@@ -108,36 +127,59 @@ void setup() {
   FastLED.clear(true);
 
   for (uint8_t i = 0; i < NUM_DRUMS; i++) {
-    pinMode(DRUMS[i].micPin, INPUT);
+    pinMode(DRUMS[i].inputPin, INPUT);
+    InputSource src;
+    portENTER_CRITICAL(&settingsMux);
+    src = settings[i].inputSource;
+    portEXIT_CRITICAL(&settingsMux);
+    resetDetection(i, src, millis());
   }
 
   webUiInit(handleWebTestHit, handleWebAutoThreshold);
   buttonsInit(handleTestAll);
 }
 
-// Reads one drum's mic, updates its envelope follower, and triggers a hit
-// if the envelope crosses threshold and the refractory period has elapsed.
+// Reads one drum's input pin as whichever sensor its web-UI "Input" toggle
+// says is plugged in (mic or piezo), updates its envelope, and triggers a hit if the envelope crosses
+// that input's threshold and the refractory period has elapsed.
 // Non-blocking.
 static void updateDetection(uint8_t i, unsigned long now) {
   const DrumConfig& cfg = DRUMS[i];
   DrumState& st = states[i];
 
-  int raw = analogRead(cfg.micPin);
-
-  // Slowly track the mic's resting DC bias, then rectify + smooth to get a
-  // "loudness" envelope we can compare against a fixed threshold.
-  st.dcOffset += DC_TRACK_ALPHA * (raw - st.dcOffset);
-  float rectified = fabsf(raw - st.dcOffset);
-  st.envelope += ENVELOPE_ALPHA * (rectified - st.envelope);
-
-  webUiSetEnvelope(i, (int)st.envelope);
-
+  InputSource src;
   int threshold;
   uint16_t refractoryMs;
   portENTER_CRITICAL(&settingsMux);
-  threshold = settings[i].threshold;
+  src = settings[i].inputSource;
+  threshold = activeThreshold(settings[i]);
   refractoryMs = settings[i].refractoryMs;
   portEXIT_CRITICAL(&settingsMux);
+
+  if (src != st.activeSource) resetDetection(i, src, now);
+
+  if (src == INPUT_PIEZO) {
+    // Piezo rests at 0V: no bias to remove. Take the peak of a few quick
+    // reads so a spike only a few ms long isn't missed, then peak-hold it
+    // (instant attack, exponential release).
+    int peak = 0;
+    for (uint8_t k = 0; k < PIEZO_SAMPLES_PER_LOOP; k++) {
+      int raw = analogRead(cfg.inputPin);
+      if (raw > peak) peak = raw;
+    }
+    if (peak > st.envelope) st.envelope = (float)peak;
+    else st.envelope += PIEZO_RELEASE_ALPHA * (peak - st.envelope);
+  } else {
+    int raw = analogRead(cfg.inputPin);
+
+    // Slowly track the mic's resting DC bias, then rectify + smooth to get a
+    // "loudness" envelope we can compare against a fixed threshold.
+    st.dcOffset += DC_TRACK_ALPHA * (raw - st.dcOffset);
+    float rectified = fabsf(raw - st.dcOffset);
+    st.envelope += ENVELOPE_ALPHA * (rectified - st.envelope);
+  }
+
+  webUiSetEnvelope(i, (int)st.envelope);
 
   if (st.envelope > threshold && (now - st.lastHitMs) > refractoryMs) {
     triggerHit(i, now);
@@ -193,10 +235,15 @@ static void updateCalibration(uint8_t i, unsigned long now) {
 
   int newThreshold = (int)(minPeak * AUTO_THRESHOLD_MARGIN);
   newThreshold = max(newThreshold, (int)(st.calibBaseline * 2.0f + 15.0f));
-  newThreshold = constrain(newThreshold, 10, 2048);
+  // Mic envelope is rectified around mid-scale (max ~2048); piezo reads
+  // straight from 0V, so it can use the ADC's full range.
+  int maxThreshold = st.activeSource == INPUT_PIEZO ? 4095 : 2048;
+  newThreshold = constrain(newThreshold, 10, maxThreshold);
 
+  // resetDetection() aborts calibration on an input switch, so the active
+  // input is still the one these peaks were measured on.
   portENTER_CRITICAL(&settingsMux);
-  settings[i].threshold = newThreshold;
+  activeThreshold(settings[i]) = newThreshold;
   portEXIT_CRITICAL(&settingsMux);
   settingsSaveDrum(i);
 
@@ -472,13 +519,11 @@ void loop() {
 
   webUiLoop(now);
 
-  // Two independent on/off gates, both suppressing only the final LED
-  // output (detection/animation state keeps running underneath either
-  // way, so re-enabling resumes exactly where things would already be):
-  // the physical POWER_SWITCH_PIN (systemEnabled(), always true if unwired)
-  // and the software toggle from the web UI (lightsEnabled), which lets
-  // lighting be disabled even with no physical switch connected.
-  if (!systemEnabled() || !lightsEnabled) {
+  // Master on/off suppresses only the final LED output (detection/animation
+  // state keeps running underneath, so re-enabling resumes exactly where
+  // things would already be). The physical POWER_SWITCH_PIN decides, unless
+  // the web UI's override hands that job to its lights toggle instead.
+  if (!lightsOutputEnabled()) {
     FastLED.clear();
   }
   FastLED.show();

@@ -19,8 +19,10 @@ void webUiInit(TestHitCallback onTestHit, AutoThresholdCallback onAutoThreshold)
 // captive-portal DNS responder. Call every loop() iteration.
 void webUiLoop(unsigned long now);
 
-// Feeds drum i's latest envelope value into the telemetry stream. Call from
-// the detection loop every iteration.
+// Feeds drum i's envelope into the telemetry stream as a peak-hold: each
+// broadcast sends the max value seen since the previous one, so short spikes
+// that trigger a hit between telemetry ticks still show on the graph. Call
+// from the detection loop every iteration, on the same task as webUiLoop().
 void webUiSetEnvelope(uint8_t i, int envelope);
 
 // Flags that drum i just fired, so connected clients can show a hit marker.
@@ -41,3 +43,8 @@ void webUiNotifyCalibDone(uint8_t i, bool success, int threshold, uint8_t hitsDe
 // presets, button mapping, etc). Call after anything changes state outside
 // of a browser's own request — e.g. a physical preset button being pressed.
 void webUiNotifyStateChanged();
+
+// Pushes just the lights on/off state (physical switch, override, app
+// toggle) to every connected browser. Call after the physical power switch
+// changes — cheaper than a full re-sync and doesn't reset the scope graphs.
+void webUiNotifyPowerChanged();

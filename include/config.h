@@ -7,9 +7,15 @@
 // To add a drum: bump NUM_DRUMS, add a row to DRUMS[], and make sure a
 // LED_PIN_N / mic pin exists for the new slot (see below and main.cpp).
 //
-// Mic pins MUST be ADC1-capable pins so they keep working once WiFi is on
+// Input pins MUST be ADC1-capable pins so they keep working once WiFi is on
 // (ADC2 shares hardware with the WiFi radio): GPIO32, 33, 34, 35, 36, 39.
-// GPIO34/35/36/39 are input-only, which is fine for an analog mic input.
+// GPIO34/35/36/39 are input-only, which is fine for an analog input.
+//
+// Each drum has ONE sensor input, on a connector you can plug either a mic
+// or a piezo into (hot-swap, no rewiring — see the README's wiring section).
+// The web UI's per-drum "Input" toggle tells the firmware which one is
+// plugged in, so it uses the right detector and that sensor's own threshold
+// (see InputSource below).
 //
 // color/threshold/refractoryMs/flashMs below are only the FIRST-BOOT
 // defaults — once the device boots, those four are tunable live from the
@@ -83,9 +89,16 @@ enum AnimMode : uint8_t {
   ANIM_MODE_COUNT = 11
 };
 
+// Which kind of sensor is plugged into a drum's input. Selectable per drum
+// from the web UI (and persisted); must match what's actually plugged in.
+enum InputSource : uint8_t {
+  INPUT_MIC = 0,    // MAX4466 mic module — signal biased at mid-rail, audio-rate
+  INPUT_PIEZO = 1,  // piezo disc — signal rests at 0V, short sharp spike per hit
+};
+
 struct DrumConfig {
   const char* name;
-  uint8_t micPin;         // ADC1-capable pin, see note above
+  uint8_t inputPin;       // ADC1-capable pin for the mic/piezo connector, see note above
   uint16_t ledCount;      // LEDs in this drum's strip
   CRGB defaultColor;       // first-boot flash color (tunable afterwards)
   int defaultThreshold;    // first-boot envelope threshold (tunable afterwards)
@@ -100,11 +113,11 @@ struct DrumConfig {
 // the control-board section below) fires every configured drum at once,
 // through the same trigger path as a real mic hit.
 static const DrumConfig DRUMS[NUM_DRUMS] = {
-  //  name      micPin  ledCount  color        threshold  refractoryMs  flashMs  animMode     animSpeedMs  animLength
-  { "Drum 1",   32,     92,       CRGB::Red,   700,       30,          200,     ANIM_FLASH,  1500,        10 },
-  // { "Drum 2", 33,    60,       CRGB::Blue,  700,       120,          200,     ANIM_CHASE,  900,         14 },
-  // { "Drum 3", 34,    60,       CRGB::Green, 700,       120,          200,     ANIM_RAINBOW, 4000,       10 },
-  // { "Drum 4", 35,    60,       CRGB::Purple,700,       120,          200,     ANIM_CHASE,  900,         14 },
+  //  name      inputPin  ledCount  color        threshold  refractoryMs  flashMs  animMode     animSpeedMs  animLength
+  { "Drum 1",   32,       92,       CRGB::Red,   700,       30,          200,     ANIM_FLASH,  1500,        10 },
+  // { "Drum 2", 33,      60,       CRGB::Blue,  700,       120,          200,     ANIM_CHASE,  900,         14 },
+  // { "Drum 3", 34,      60,       CRGB::Green, 700,       120,          200,     ANIM_RAINBOW, 4000,       10 },
+  // { "Drum 4", 35,      60,       CRGB::Purple,700,       120,          200,     ANIM_CHASE,  900,         14 },
 };
 
 // ---------------------------------------------------------------------------
@@ -235,6 +248,26 @@ static const ButtonTarget PRESET_BUTTON_DEFAULTS[MAX_PRESET_BUTTONS] = {
 // smooths the rectified signal into a "loudness" value compared to threshold.
 #define DC_TRACK_ALPHA 0.001f
 #define ENVELOPE_ALPHA 0.3f
+
+// ---------------------------------------------------------------------------
+// Piezo mode (used by drums whose web-UI "Input" toggle is set to Piezo).
+//
+// A piezo rests at 0V and produces a short, sharp spike per hit (a few ms),
+// so it gets its own detector instead of the mic's envelope follower: no DC
+// bias tracking, several ADC reads per loop (max taken) so a short spike
+// isn't missed while the loop is busy pushing LEDs, and a peak-hold envelope
+// (instant attack, exponential release) rather than a symmetric smoother.
+//
+// The piezo's threshold is stored separately from the mic's (the two signals
+// live on very different scales), so switching inputs back and forth keeps
+// each one's tuning. DEFAULT_PIEZO_THRESHOLD is its first-boot default.
+// DEFAULT_INPUT_SOURCE is what every drum starts on before the toggle is
+// ever touched — INPUT_MIC keeps the existing behavior.
+// ---------------------------------------------------------------------------
+#define DEFAULT_INPUT_SOURCE INPUT_MIC
+#define DEFAULT_PIEZO_THRESHOLD 300
+#define PIEZO_SAMPLES_PER_LOOP 4      // ADC reads per loop pass, peak taken (~10us each)
+#define PIEZO_RELEASE_ALPHA 0.15f     // envelope decay per loop pass (higher = faster release)
 
 // Floor for animSpeedMs (the "Anim speed" slider) — how fast a chase sweep
 // or a rainbow/color-cycle hue rotation is allowed to run. Chase sweeps in

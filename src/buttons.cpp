@@ -1,6 +1,7 @@
 #include <Preferences.h>
 #include "buttons.h"
 #include "presets.h"
+#include "settings.h"
 #include "web_ui.h"
 
 static Preferences prefs;
@@ -72,7 +73,7 @@ static bool debounceChanged(uint8_t pin, ButtonState& st, unsigned long now, boo
   return changed;
 }
 
-static void applyTarget(const ButtonTarget& t) {
+static bool applyTarget(const ButtonTarget& t) {
   bool applied = false;
   if (t.kind == BTN_TARGET_TEMPLATE) {
     applied = presetsApplyTemplate(t.id);
@@ -80,15 +81,20 @@ static void applyTarget(const ButtonTarget& t) {
     applied = presetsApply(t.id);
   }
   if (applied) webUiNotifyStateChanged();
+  return applied;
 }
 
 void buttonsUpdate(unsigned long now) {
   if (POWER_SWITCH_PIN != NO_PIN) {
     bool stable;
-    if (debounceChanged(POWER_SWITCH_PIN, powerState, now, stable)) {
-      webUiNotifyStateChanged();
-    }
+    bool changed = debounceChanged(POWER_SWITCH_PIN, powerState, now, stable);
     powerEnabled = stable;
+    if (changed) {
+      // Touching the physical switch always takes control back from an app
+      // override, so a forgotten override can't leave the box "dead".
+      if (powerOverride) settingsSetPowerOverride(false);
+      webUiNotifyPowerChanged();
+    }
   }
 
   if (GLOBAL_TEST_BUTTON_PIN != NO_PIN) {
@@ -107,8 +113,25 @@ void buttonsUpdate(unsigned long now) {
   }
 }
 
-bool systemEnabled() {
+bool physicalSwitchOn() {
   return powerEnabled;
+}
+
+bool appHasControl() {
+  return POWER_SWITCH_PIN == NO_PIN || powerOverride;
+}
+
+bool lightsOutputEnabled() {
+  return appHasControl() ? lightsEnabled : powerEnabled;
+}
+
+bool buttonsPress(uint8_t index) {
+  if (index >= MAX_PRESET_BUTTONS) return false;
+  return applyTarget(mapping[index]);
+}
+
+void buttonsPressTestAll() {
+  if (testAllCb) testAllCb(millis());
 }
 
 int buttonsGetMapping(ButtonInfo* out, uint8_t maxOut) {

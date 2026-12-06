@@ -58,9 +58,9 @@ plan, BOM, and why the drum count tops out at 4 on one board).
 
 ## Wiring
 
-![DrumLight wiring diagram — ESP32, MAX4466 mic, level shifter, WS2812B strip, and the optional control board's buttons](docs/diagrams/wiring-diagram.png)
+![DrumLight wiring diagram — ESP32, swappable mic/piezo sensor input, level shifter, WS2812B strip, and the optional control board's buttons](docs/diagrams/wiring-diagram.png)
 
-Reference wiring for one drum plus the optional physical control board, matching the
+Reference wiring for one drum (swappable mic/piezo input) plus the optional physical control board, matching the
 pins in `config.h`. Full parts list, power-supply sizing, and wiring-gauge guidance:
 [requirements.md §7–8](requirements.md#7-hardware--bill-of-materials).
 
@@ -80,6 +80,59 @@ Start with the default `threshold` and watch the web UI's live envelope graph (o
 Serial Monitor) while tapping the drum; raise it if it triggers on ambient noise, lower
 it if real hits are missed. The MAX4466's onboard gain trimpot is the other sensitivity
 knob — start at roughly midway.
+
+### Piezo sensor (swappable with the mic)
+
+Each drum has **one** sensor input (Drum 1: `GPIO32`) on a 3-pin connector. You can plug
+either the mic or a piezo disc into it, so you can swap between them without rewiring.
+After swapping, set that drum's **Input** toggle (Mic | Piezo) in the web UI to match.
+The firmware then uses the right detector for that sensor and that sensor's own
+threshold, so swapping back needs no retuning. A piezo feels the drum's vibration
+directly, so loud music and the other drums don't bleed in the way they can with a mic.
+
+The toggle must match what's plugged in. A mic rests at mid-scale, so Piezo mode with a
+mic plugged in fires constantly, and Mic mode with a piezo barely triggers.
+
+The board side needs no extra parts: GPIO32, 3V3 and GND go straight to the connector.
+The mic plugs in directly. A bare piezo can produce tens of volts on a hard hit, and the
+ESP32 pin takes 3.3V max, so the piezo carries its own cutoff circuit in its plug or cable
+(or on a small piece of perfboard right behind the plug):
+
+```
+  ESP32 side        3-pin connector        Piezo side (built into the piezo's plug/cable)
+                       ┌─────┐
+  GPIO32 ──────────────┤ SIG ├────┬──────────────/\/\/──────┬──────────── Piezo red (+)
+                       │     │    │              10 kΩ      │
+                       │     │  D1 1N4007 (band → 3V3)      │
+  3V3 ─────────────────┤ 3V3 ├────┘                       1 MΩ
+                       │     │    ┌── SIG                   │
+                       │     │  D2 1N4007 (band → SIG)      │
+  GND ─────────────────┤ GND ├────┴─────────────────────────┴──────────── Piezo black (−)
+                       └─────┘
+
+  Mic (MAX4466), plugs in directly:  OUT → SIG,  VCC → 3V3,  GND → GND
+```
+
+D1 sits between the SIG and 3V3 pins, and D2 between GND and SIG, both on the plug side
+of the 10 kΩ. D1 needs 3V3, so the piezo plug uses all 3 pins.
+
+- **1 MΩ** across the piezo: drains it back to 0V between hits. A lower value (e.g.
+  470 kΩ) is less sensitive.
+- **10 kΩ in series**: limits the current into the diodes and the pin (22 kΩ also fine).
+- **D1 + D2** (any small diode, e.g. 1N4007 / 1N4148): clip spikes. D1 clips anything
+  above about 3.9V into 3V3, and D2 clips anything below about −0.6V to GND. The band
+  (stripe) marks the cathode, and both bands point "up", toward the higher voltage.
+  Schottky diodes (BAT85 / 1N5817) clip tighter. A single 3.3V Zener from SIG to GND
+  (stripe toward SIG) can replace both, and then the piezo plug only needs SIG and GND.
+- **Connector**: a keyed 3-pin connector (JST-XH, a GX12 aviation plug, or a 3-pin
+  Dupont header). Swap sensors with the power off, or add ~100 Ω in the board's 3V3 line
+  to the connector so a brief short while plugging can't reset the ESP32. Avoid 3.5 mm
+  audio jacks, because their contacts short against each other while the plug slides in.
+
+Mount the piezo disc brass side down against the shell or the inside of the hoop, taped
+or hot-glued, and away from the LED strip's power wires. Use short leads, twisted or
+shielded if they run more than ~30 cm. Drums 2–4 repeat the same connector on
+`GPIO33/34/35` (the `inputPin` column of `DRUMS[]` in [include/config.h](include/config.h)).
 
 ### Fake-triggering a hit for testing
 

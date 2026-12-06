@@ -116,8 +116,9 @@ from a phone with no app, router, or internet connection required.
   iteration, non-blocking, alongside per-drum detection/animation.
 - `FastLED.show()` is called once per loop iteration after all strips are updated, using
   FastLED's built-in power-limiting (`setMaxPowerInVoltsAndMilliamps`) to enforce N F9. A
-  master on/off (physical switch AND/OR the web UI's software toggle) forces the strips
-  dark at this final step without stopping detection/animation/WiFi underneath.
+  master on/off (the physical switch, or the web UI's lights toggle while its override is
+  on — see §6.5) forces the strips dark at this final step without stopping
+  detection/animation/WiFi underneath.
 
 ### 6.3 Why max 4 drums per ESP32
 
@@ -166,6 +167,13 @@ from a phone with no app, router, or internet connection required.
 - A maintained power switch (`POWER_SWITCH_PIN`) that forces every strip dark while
   leaving detection, animation state, and WiFi/UI running underneath — flipping it back
   on resumes instantly rather than rebooting anything.
+- The switch is the normal source of truth. For testing, or running without the control
+  box, the web UI's "Override switch" toggle hands on/off control to a large in-app
+  Lights button instead (persisted across reboots; off by default). Flipping the
+  physical switch while overridden clears the override and gives control back to it.
+- While overridden, the panel also shows a virtual button box — one button per wired
+  preset button (same mapping) plus "Test all" — that behaves exactly like the physical
+  ones. The firmware rejects these presses unless the override is on.
 - A momentary "test all" button (`GLOBAL_TEST_BUTTON_PIN`) that fires every configured
   drum through the same trigger path as a real hit.
 - Up to `MAX_PRESET_BUTTONS` (5) momentary buttons, each mapped to a built-in template or
@@ -178,7 +186,7 @@ from a phone with no app, router, or internet connection required.
 
 ## 7. Hardware & Bill of Materials
 
-![DrumLight wiring diagram — ESP32, MAX4466 mic, level shifter, WS2812B strip, and the optional control board's buttons](docs/diagrams/wiring-diagram.png)
+![DrumLight wiring diagram — ESP32, swappable mic/piezo sensor input, level shifter, WS2812B strip, and the optional control board's buttons](docs/diagrams/wiring-diagram.png)
 
 Reference wiring for Drum 1 plus the optional physical control board, matching
 `config.h`'s pin assignments. SVG source: [docs/diagrams/wiring-diagram.svg](docs/diagrams/wiring-diagram.svg).
@@ -187,6 +195,9 @@ Reference wiring for Drum 1 plus the optional physical control board, matching
 |-----------|-------|
 | ESP32 dev board (e.g. ESP32-DevKitC / NodeMCU-32S) | 1 per group of up to 4 drums |
 | MAX4466 electret mic amp module (with adjustable gain pot) | 1 per drum |
+| Piezo disc (optional, swappable with the mic on the same input) | 1 per drum, see README "Piezo sensor" |
+| Keyed 3-pin sensor connector (SIG / 3V3 / GND) | 1 per drum, mic or piezo plugs in |
+| Piezo cutoff circuit: 1 MΩ, 10 kΩ, 2× 1N4007 (or 1N4148 / Schottky) | 1 per piezo, built into the piezo's plug/cable |
 | WS2812B addressable RGB LED strip | length per drum = however much wraps the shell |
 | External 5V PSU (5V, current per §8) | shared, once beyond USB-safe current (see §8) |
 | Level shifter, 74AHCT125 or 74HCT14 (3.3V→5V) | 1 per LED data line (recommended, see §8.4) |
@@ -284,7 +295,11 @@ ideas, out of scope for now but not precluded by the current design:
   knobs.
 - Cross-talk: a loud hit on drum A may register faintly on drum B's mic if drums are close
   together. Mitigated by per-drum threshold tuning and mic placement (closer to the head,
-  gain not maxed out); revisit if it's a real problem once built.
+  gain not maxed out). Each drum's input connector also takes a piezo contact sensor
+  in place of the mic, on the same pin. The web UI's per-drum Input toggle tells the
+  firmware which one is plugged in. A piezo doesn't hear room sound, and wiring is in
+  the README.
+
 - Exact LED count per drum isn't finalized — PSU sizing in §8.1 should be revisited once
   actual strip lengths are known.
 - `WIFI_AP_PASSWORD` defaults to a weak placeholder (`"drumlight"`) and the control panel
